@@ -100,11 +100,12 @@ struct InTileView: View {
                 if let channel = model.selectedChannel {
                     Divider().overlay(ConsoleTheme.tileBorder)
                     HStack(spacing: 8) {
-                        LCDText(value: "CH\(model.channelIndex + 1)", size: 12,
+                        LCDText(value: channel.badge, size: 12,
                                 color: ConsoleTheme.digitBlue)
-                        Text(channel.label)
+                        Text(model.name(of: channel))
                             .font(.system(size: 10, weight: .semibold, design: .rounded))
                             .foregroundStyle(ConsoleTheme.label)
+                            .lineLimit(1)
                         Spacer()
                         if let t = channel.temperatureC {
                             LCDDigits(value: Format.temp(t, imperial: false), size: 15, unit: "°C")
@@ -371,25 +372,7 @@ struct HistoryStripView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     PillLabel(text: "Capteurs")
                     if let channels = model.current?.channels, !channels.isEmpty {
-                        ForEach(channels) { channel in
-                            HStack(spacing: 8) {
-                                Text(channel.label)
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(ConsoleTheme.label)
-                                Spacer()
-                                if let t = channel.temperatureC {
-                                    LCDDigits(value: Format.temp(t, imperial: false), size: 14, unit: "°C")
-                                }
-                                if let h = channel.humidity {
-                                    LCDDigits(value: Format.percent(h), size: 14,
-                                              color: ConsoleTheme.digitBlue, unit: "%")
-                                }
-                                if let m = channel.moisturePercent {
-                                    LCDDigits(value: Format.percent(m), size: 14,
-                                              color: ConsoleTheme.digitTeal, unit: "% sol")
-                                }
-                            }
-                        }
+                        ChannelListView(channels: channels)
                         Spacer(minLength: 0)
                     } else {
                         Spacer()

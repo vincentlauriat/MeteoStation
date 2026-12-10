@@ -71,7 +71,7 @@ Short version — the console is configured through its built-in web interface (
 
 > **Tip:** give your Mac a DHCP reservation on your router. If the Mac's IP changes, the console will silently push into the void.
 
-> **Note:** the mobile app *WSLink* does not work with the WSX3001 console generation — use the AP-mode web UI above. Extra sensor channels (CH1…, soil…) are not transmitted by the console on this upload service; the app supports them generically if a firmware exposes them.
+> **Note:** the mobile app *WSLink* does not work with the WSX3001 console generation — use the AP-mode web UI above. Extra sensor channels (CH1…, soil…) are not transmitted by the console on this upload service; to get them, add an 868 MHz receiver to the relay ([guide](docs/CONFIGURATION.md#extra-thermo-hygro-sensors-ch1ch7-through-an-868-mhz-receiver)).
 
 ## Build from source
 

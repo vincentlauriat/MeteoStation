@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Relay: extra thermo-hygro sensors (CH1–CH7) received by radio with an RTL-SDR dongle and `rtl_433` (`Relay/install-rf.sh`), merged into the console readings.
+- Room names for the extra sensors (settings, macOS and iOS); sensor list in the iPhone compact view.
+
+### Fixed
+- The channel badge showed the position in the list instead of the real channel number.
+
 ## 1.1.1 — 2026-11-24
 
 - Fix: Sparkle could download updates but never install them, because the sandboxed app did not enable Sparkle's installer launcher service (`SUEnableInstallerLauncherService`) nor the `-spks`/`-spki` mach-lookup exceptions. **1.0.0 and 1.1.0 cannot update themselves: install 1.1.1 once by hand from the DMG**; later updates are automatic.

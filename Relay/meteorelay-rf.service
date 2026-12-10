@@ -1,0 +1,16 @@
+[Unit]
+Description=MeteoStation relay — 868 MHz receiver for the extra thermo-hygro sensors
+After=meteorelay.service
+
+[Service]
+User=vincent
+# RTL-SDR USB devices belong to this group (Debian udev rules).
+SupplementaryGroups=plugdev
+ExecStart=/usr/bin/python3 /opt/meteorelay/meteorelay_rf.py
+Environment=METEORELAY_PORT=8650
+EnvironmentFile=-/etc/default/meteorelay
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -62,6 +62,23 @@ The relay stores every upload carrying weather fields (raw parameters + receive 
 
 Check the relay from any tailnet machine: `curl http://<pi>:8650/health`.
 
+## Extra thermo-hygro sensors (CH1–CH7) through an 868 MHz receiver
+
+The WSX3001 console displays its extra sensors but does not upload them. The relay can receive them directly by radio, without changing anything on the console:
+
+```
+Sensors ──868 MHz──▶ RTL-SDR dongle on the Pi ──rtl_433──▶ relay ──▶ MeteoStation
+```
+
+You need an RTL-SDR USB dongle (RTL2832U chip, R820T2/R860 tuner) with an antenna suited to 868 MHz (about 8 cm per dipole arm). Zigbee or Z-Wave dongles cannot receive these sensors. The decoder is [rtl_433](https://github.com/merbanan/rtl_433), protocol 172 (Bresser 7009971 and 7009999).
+
+1. Update the relay: `Relay/install.sh <ssh-host-of-the-pi>`.
+2. Plug the dongle into the Pi, then run `Relay/install-rf.sh <ssh-host-of-the-pi>`. It installs `rtl-433` and a separate `meteorelay-rf` service: if the dongle fails, the console uploads keep being stored.
+3. Check `curl http://<pi>:8650/health`: `channels` lists each sensor received, with its radio ID, temperature, humidity and battery state.
+4. In the app's settings, give each channel a room name (stored on each device).
+
+The latest value of each channel is added to every console upload. A sensor silent for 10 minutes disappears instead of showing a frozen value. If a neighbour's sensors show up, pin yours in `/etc/default/meteorelay` and restart the relay: `METEORELAY_SENSOR_IDS=<id1>,<id2>` (IDs from `/health`; update them if an ID changes, for example after a battery replacement).
+
 ## Troubleshooting
 
 | Symptom | Likely cause / fix |
@@ -71,7 +88,7 @@ Check the relay from any tailnet machine: `curl http://<pi>:8650/health`.
 | Port refused in the console URL field | Set the app port to 80 in Settings and enter the bare IP. |
 | Relay mode: status bar says "injoignable" | Tailscale must be running on the Mac; check `curl http://<pi>:8650/health` and `systemctl status meteorelay` on the Pi. A `403` means you reached the Pi from a network the relay does not serve reads to (LAN reads disabled, or a non-private network). |
 | Relay mode: connected but no new readings | The console still pushes to the old address — reconfigure it with the Pi's LAN IP and port 8650. |
-| Extra sensors (CH1…, soil…) missing | The WSX3001 firmware does not transmit extra channels on this upload service — only the main sensor array. The app displays them automatically if a firmware provides them. |
+| Extra sensors (CH1…, soil…) missing | The WSX3001 firmware does not transmit extra channels on this upload service — only the main sensor array. Add an 868 MHz receiver to the relay (see above). |
 
 ## Data & privacy
 
