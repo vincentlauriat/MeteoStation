@@ -206,6 +206,14 @@ struct CompactPhoneView: View {
                 IndexTileView(reading: model.current).frame(height: 108)
                 SunTileView(reading: model.current).frame(height: 108)
                 InTileView().frame(height: 190)
+                if let channels = model.current?.channels, !channels.isEmpty {
+                    ScreenSection {
+                        VStack(alignment: .leading, spacing: 8) {
+                            PillLabel(text: "Capteurs")
+                            ChannelListView(channels: channels)
+                        }
+                    }
+                }
                 StatusBarView()
             }
             .padding(.horizontal, 12)

@@ -56,6 +56,8 @@ struct IOSSettingsView: View {
                     Text("Automatique : plié → vue compacte, déplié → console, entrouvert en portrait → station de bureau (écran maintenu allumé).")
                 }
 
+                ChannelNamesSection()
+
                 Section("Position (lever / coucher du soleil)") {
                     TextField("Latitude", value: $latitude, format: .number.precision(.fractionLength(0...6)))
                         .keyboardType(.numbersAndPunctuation)

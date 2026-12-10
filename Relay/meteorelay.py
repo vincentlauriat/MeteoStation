@@ -16,13 +16,21 @@ Read API (Tailscale / localhost clients; LAN too with METEORELAY_READ_LAN=1):
         request. `step` > 0 keeps the last reading of each `step`-second bucket
         (catch-up after a gap).
 
+    POST /sensors   (localhost only)
+        rtl_433 JSON lines for the extra thermo-hygro sensors (see
+        meteorelay_rf.py). The console does not upload its CH1-CH7 sensors, so
+        their latest values are added to each console upload when it is stored,
+        as temp<N>f / humidity<N>. They never create a reading on their own.
+
 Any other request carrying weather fields is stored as a station upload and
 answered `success`.
 
 Standard library only. Configuration through environment variables:
     METEORELAY_PORT (8650), METEORELAY_DB (~/.local/share/meteorelay/readings.db),
     METEORELAY_RETENTION_DAYS (7), METEORELAY_READ_LAN (0),
-    METEORELAY_STATION_ID (unset: any station ID accepted)
+    METEORELAY_STATION_ID (unset: any station ID accepted),
+    METEORELAY_SENSOR_IDS (unset: any; else comma-separated rtl_433 sensor IDs),
+    METEORELAY_SENSOR_MAX_AGE (600: seconds before a silent sensor is dropped)
 """
 
 from __future__ import annotations
@@ -46,6 +54,10 @@ DB_PATH = os.path.expanduser(
 RETENTION = float(os.environ.get("METEORELAY_RETENTION_DAYS", "7")) * 86400
 READ_LAN = os.environ.get("METEORELAY_READ_LAN", "0") == "1"
 STATION_ID = os.environ.get("METEORELAY_STATION_ID", "").strip()
+SENSOR_IDS = {
+    s.strip().lower() for s in os.environ.get("METEORELAY_SENSOR_IDS", "").split(",") if s.strip()
+}
+SENSOR_MAX_AGE = float(os.environ.get("METEORELAY_SENSOR_MAX_AGE", "600"))
 MAX_LIMIT = 5000
 MAX_BODY = 64 * 1024
 # Credentials the console sends with every upload; never re-served.
@@ -137,6 +149,63 @@ class Store:
         return n, last
 
 
+class Sensors:
+    """Latest value of each extra thermo-hygro sensor, keyed by channel (1-7)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._latest: dict[int, dict] = {}
+
+    def add(self, received_at: float, frame: dict) -> bool:
+        """Store a decoded rtl_433 frame. Returns False if it is not one of our sensors."""
+        # sensor_type 2 = thermo/hygro (1 = weather station, 3 = pool, 4 = soil).
+        if frame.get("model") != "Bresser-6in1" or frame.get("sensor_type") != 2:
+            return False
+        channel, temp, humidity = (
+            frame.get(k) for k in ("channel", "temperature_C", "humidity")
+        )
+        sensor_id = str(frame.get("id", "")).lower()
+        if type(channel) is not int or not 1 <= channel <= 7:
+            return False
+        if type(temp) not in (int, float) or not -60 <= temp <= 80:
+            return False
+        if type(humidity) not in (int, float) or not 0 <= humidity <= 100:
+            return False
+        if SENSOR_IDS and sensor_id not in SENSOR_IDS:
+            return False
+        with self._lock:
+            known = self._latest.get(channel)
+            fresh = known is not None and received_at - known["t"] <= SENSOR_MAX_AGE
+            if fresh and known["id"] != sensor_id:
+                return False  # a neighbour's sensor on the same channel: first one wins
+            if not fresh:
+                log.info("channel %d: sensor %s", channel, sensor_id)
+            self._latest[channel] = {
+                "id": sensor_id,
+                "t": received_at,
+                "temperature_C": temp,
+                "humidity": humidity,
+                "battery_ok": frame.get("battery_ok"),
+            }
+        return True
+
+    def fresh(self, now: float) -> dict[int, dict]:
+        with self._lock:
+            return {
+                ch: dict(s)
+                for ch, s in sorted(self._latest.items())
+                if now - s["t"] <= SENSOR_MAX_AGE
+            }
+
+    def params(self, now: float) -> dict[str, str]:
+        """Fresh channels as Weather Underground style parameters (imperial units)."""
+        out: dict[str, str] = {}
+        for ch, s in self.fresh(now).items():
+            out[f"temp{ch}f"] = f"{s['temperature_C'] * 1.8 + 32:.2f}"
+            out[f"humidity{ch}"] = f"{s['humidity']:g}"
+        return out
+
+
 def parse_upload(target: str, method: str, body: bytes) -> dict[str, str]:
     params = dict(parse_qsl(urlsplit(target).query, keep_blank_values=True))
     if method == "POST" and body:
@@ -170,17 +239,24 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "MeteoRelay/1.1"
     timeout = 10  # a client announcing more body than it sends must not pin a thread
     store: Store  # set on the class at startup
+    sensors = Sensors()
 
     def log_message(self, fmt: str, *args) -> None:  # quiet: one upload every 5 s
         log.debug("%s %s", self.address_string(), fmt % args)
 
-    def _client_may_read(self) -> bool:
+    def _client_ip(self) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
         try:
             ip = ipaddress.ip_address(self.client_address[0])
         except ValueError:
-            return False
+            return None
         if ip.version == 6 and ip.ipv4_mapped:
-            ip = ip.ipv4_mapped
+            return ip.ipv4_mapped
+        return ip
+
+    def _client_may_read(self) -> bool:
+        ip = self._client_ip()
+        if ip is None:
+            return False
         networks = READ_NETWORKS + LAN_NETWORKS if READ_LAN else READ_NETWORKS
         return any(ip in net for net in networks)
 
@@ -203,7 +279,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/health":
                 n, last = self.store.count()
-                self._json(200, {"ok": True, "count": n, "last": last, "now": time.time()})
+                now = time.time()
+                channels = self.sensors.fresh(now)
+                self._json(
+                    200,
+                    {"ok": True, "count": n, "last": last, "now": now, "channels": channels},
+                )
                 return
             self._readings()
             return
@@ -214,10 +295,33 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, b"bad Content-Length", "text/plain")
             return
         body = self.rfile.read(min(length, MAX_BODY)) if length > 0 else b""
+        if path == "/sensors":
+            self._sensors(method, body)
+            return
         params = parse_upload(self.path, method, body)
         if is_station_upload(params):
-            self.store.add(time.time(), params)
+            now = time.time()
+            # The console's own values win if a firmware ever sends its channels.
+            self.store.add(now, {**self.sensors.params(now), **params})
         self._send(200, b"success", "text/plain")
+
+    def _sensors(self, method: str, body: bytes) -> None:
+        ip = self._client_ip()
+        if ip is None or not ip.is_loopback:
+            self._json(403, {"error": "sensor frames are accepted from localhost only"})
+            return
+        if method != "POST":
+            self._json(405, {"error": "POST rtl_433 JSON lines"})
+            return
+        accepted = 0
+        for line in body.splitlines():
+            try:
+                frame = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(frame, dict) and self.sensors.add(time.time(), frame):
+                accepted += 1
+        self._json(200, {"accepted": accepted})
 
     def _readings(self) -> None:
         query = dict(parse_qsl(urlsplit(self.path).query))

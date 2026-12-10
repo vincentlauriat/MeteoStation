@@ -71,7 +71,14 @@ final class StationViewModel: ObservableObject {
         }
     }
 
-    @Published var channelIndex = 0
+    /// Canal affiché dans la zone IN ; suivi par sa clé et non par sa position,
+    /// qui change quand un capteur cesse d'émettre.
+    @Published private var selectedChannelKey: String?
+
+    /// Noms donnés aux capteurs additionnels (clé de canal → pièce).
+    @Published var channelNames: [String: String] {
+        didSet { UserDefaults.standard.set(channelNames, forKey: "channelNames") }
+    }
 
     @Published private(set) var relayStatus: RelayStatus = .stopped
 
@@ -100,12 +107,20 @@ final class StationViewModel: ObservableObject {
     /// Capteur additionnel affiché dans la zone IN (bouton CHANNEL).
     var selectedChannel: ChannelReading? {
         guard let channels = current?.channels, !channels.isEmpty else { return nil }
-        return channels[min(channelIndex, channels.count - 1)]
+        return channels.first { $0.key == selectedChannelKey } ?? channels[0]
     }
 
     func cycleChannel() {
-        guard let count = current?.channels.count, count > 0 else { return }
-        channelIndex = (channelIndex + 1) % count
+        guard let channels = current?.channels, let selected = selectedChannel,
+              let index = channels.firstIndex(of: selected)
+        else { return }
+        selectedChannelKey = channels[(index + 1) % channels.count].key
+    }
+
+    /// Nom de la pièce, ou « Canal N » si aucun nom n'est saisi.
+    func name(of channel: ChannelReading) -> String {
+        let name = channelNames[channel.key]?.trimmingCharacters(in: .whitespaces) ?? ""
+        return name.isEmpty ? channel.label : name
     }
 
     /// Tendance d'une grandeur vs il y a `hours` heures (flèches de la console).
@@ -180,6 +195,7 @@ final class StationViewModel: ObservableObject {
         dataSource = .relay
         #endif
         relayAddress = UserDefaults.standard.string(forKey: "relayAddress") ?? ""
+        channelNames = UserDefaults.standard.dictionary(forKey: "channelNames") as? [String: String] ?? [:]
 
         store.load()
         if let last = store.readings.last {

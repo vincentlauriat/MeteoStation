@@ -8,6 +8,9 @@ struct ChannelReading: Codable, Equatable, Identifiable {
     var temperatureC: Double? = nil
     var humidity: Double? = nil
     var moisturePercent: Double? = nil
+
+    /// Repère court du canal, comme sur la console : « CH2 », « SOIL1 ».
+    var badge: String { key.uppercased() }
 }
 
 /// Une mesure complète poussée par la station, convertie en unités métriques.

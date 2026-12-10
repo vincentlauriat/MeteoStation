@@ -62,6 +62,8 @@ struct SettingsView: View {
                 .pickerStyle(.inline)
             }
 
+            ChannelNamesSection()
+
             Section("Position (lever / coucher du soleil)") {
                 TextField("Latitude", value: $latitude, format: .number.precision(.fractionLength(0...6)))
                 TextField("Longitude", value: $longitude, format: .number.precision(.fractionLength(0...6)))

@@ -17,3 +17,6 @@ release/
 .DS_Store
 .omc/
 .sparkle-tools/
+
+# Python
+__pycache__/
